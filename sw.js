@@ -1,4 +1,4 @@
-const CACHE_NAME = 'radar-vendedor-rico-v24';
+const CACHE_NAME = 'radar-vendedor-rico-v25';
 const urlsToCache = [
   '/Radar-Vendedor-Rico-PRO/',
   '/Radar-Vendedor-Rico-PRO/index.html',

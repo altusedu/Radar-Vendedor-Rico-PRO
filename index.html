@@ -2129,12 +2129,18 @@
 
   // "Novembro/2026"; se esse mês já foi fechado, "Novembro/2026 (2)", para os dois fechamentos
   // não se confundirem na hora de excluir ou de gerar relatório.
+  // Chave para comparar nomes: fechamentos antigos voltam da nuvem como "novembro 2026"
+  // (a planilha tinha convertido "Novembro/2026" em data), e os dois são o mesmo mês.
+  function chaveNomeFechamento(nome) {
+    return String(nome || '').trim().toLowerCase().replace(/\s*\/\s*/g, ' ').replace(/\s+/g, ' ');
+  }
+
   function nomeDoFechamento(mes, ano) {
     const base = NOMES_MESES[mes] + '/' + ano;
-    const existentes = new Set(historicoMeses.map(h => String(h.refMes).trim().toLowerCase()));
-    if (!existentes.has(base.toLowerCase())) return base;
+    const existentes = new Set(historicoMeses.map(h => chaveNomeFechamento(h.refMes)));
+    if (!existentes.has(chaveNomeFechamento(base))) return base;
     let n = 2;
-    while (existentes.has((base + ' (' + n + ')').toLowerCase())) n++;
+    while (existentes.has(chaveNomeFechamento(base + ' (' + n + ')'))) n++;
     return base + ' (' + n + ')';
   }
 
@@ -2266,7 +2272,7 @@
       terminou = true;
       const novo = campo.value.trim();
       if (salvar && novo && novo !== nomeAtual) {
-        const repetido = historicoMeses.some((h, i) => i !== indice && String(h.refMes).trim().toLowerCase() === novo.toLowerCase());
+        const repetido = historicoMeses.some((h, i) => i !== indice && chaveNomeFechamento(h.refMes) === chaveNomeFechamento(novo));
         if (repetido) {
           alert('Já existe um fechamento com o nome "' + novo + '". Escolha outro nome.');
         } else {
