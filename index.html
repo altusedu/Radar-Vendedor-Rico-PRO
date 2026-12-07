@@ -277,6 +277,8 @@
 
     .form-container { background: var(--card-bg); padding: 20px; border-radius: 12px; border: 1px solid var(--border-color); margin-bottom: 25px; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 15px; }
+    /* Cards do simulador: mesma grade e mesmo recuo (padding 20px + borda 1px) do .form-container, para alinhar com os campos */
+    .calc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; padding: 0 21px; margin-bottom: 25px; }
     .input-field { display: flex; flex-direction: column; gap: 6px; }
     .input-field label { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
     input, select { padding: 12px 14px; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-dark); color: var(--text-main); font-size: 1rem; width: 100%; min-height: 48px; }
@@ -329,6 +331,7 @@
 
     .historico-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; margin-bottom: 15px; overflow: hidden; }
     .historico-header { padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; background: rgba(255,255,255,0.02); transition: background 0.2s; }
+    .input-nome-mes { width: 100%; max-width: 320px; padding: 6px 10px; font-size: 1.05rem; font-weight: bold; color: var(--accent-orange); background: var(--bg-dark); border: 1px solid var(--accent-orange); border-radius: 6px; }
     .historico-header:hover { background: rgba(249, 115, 22, 0.05); }
     .historico-body { display: none; padding: 20px; border-top: 1px solid var(--border-color); background: rgba(0,0,0,0.1); }
 
@@ -955,10 +958,10 @@
             <div class="input-field"><label for="desc-porcent">Desconto Solicitado (%)</label><input type="number" id="desc-porcent" inputmode="decimal" value="10" step="any" oninput="calcularDesconto()"></div>
           </div>
         </div>
-        <div class="grid-cards">
+        <div class="calc-cards">
           <div class="card"><h4>Cenário Padrão</h4><p style="color:var(--text-muted); font-size:0.8rem;">Venda: <span id="venda-normal">R$ 0,00</span></p><div class="val" id="comissao-normal">R$ 0,00</div></div>
           <div class="card"><h4>Cenário Simulado</h4><p style="color:var(--text-muted); font-size:0.8rem;">Venda: <span id="venda-simulada">R$ 0,00</span></p><div class="val orange" id="comissao-simulada">R$ 0,00</div></div>
-          <div class="card" style="grid-column: span 2; border-color:var(--accent-red);"><h4>Sua Perda</h4><p style="color:var(--text-muted); font-size:0.8rem;">Diferença:</p><div class="val red" id="perda-comissao">- R$ 0,00</div></div>
+          <div class="card" style="border-color:var(--accent-red);"><h4>Sua Perda</h4><p style="color:var(--text-muted); font-size:0.8rem;">Diferença:</p><div class="val red" id="perda-comissao">- R$ 0,00</div></div>
         </div>
       </div>
 
@@ -2247,6 +2250,43 @@
     }
   }
 
+  // Troca o título do card por um campo de texto. Enter ou sair do campo salva; Esc cancela.
+  function editarNomeMesHistorico(indice, event) {
+    if (event) event.stopPropagation();
+    const fechamento = historicoMeses[indice];
+    const titulo = document.getElementById('hist-nome-' + indice);
+    if (!fechamento || !titulo || titulo.querySelector('input')) return;
+    const nomeAtual = String(fechamento.refMes);
+    titulo.innerHTML = '<input type="text" class="input-nome-mes" maxlength="60" aria-label="Nome do fechamento">';
+    const campo = titulo.querySelector('input');
+    campo.value = nomeAtual;
+    let terminou = false;
+    const terminar = (salvar) => {
+      if (terminou) return;
+      terminou = true;
+      const novo = campo.value.trim();
+      if (salvar && novo && novo !== nomeAtual) {
+        const repetido = historicoMeses.some((h, i) => i !== indice && String(h.refMes).trim().toLowerCase() === novo.toLowerCase());
+        if (repetido) {
+          alert('Já existe um fechamento com o nome "' + novo + '". Escolha outro nome.');
+        } else {
+          historicoMeses[indice] = { ...fechamento, refMes: novo };
+          localStorage.setItem(_0x3a2b[3] + usuarioEmail, JSON.stringify(historicoMeses));
+          if (usuarioEmail) enfileirarSync({ renomear_mes: { de: nomeAtual, para: novo } });
+        }
+      }
+      renderHistorico();
+    };
+    campo.addEventListener('click', e => e.stopPropagation());
+    campo.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); terminar(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); terminar(false); }
+    });
+    campo.addEventListener('blur', () => terminar(true));
+    campo.focus();
+    campo.select();
+  }
+
   function renderHistorico() {
     renderEvolucao();
     const container = document.getElementById('container-historico-accordions');
@@ -2283,9 +2323,10 @@
       const card = document.createElement('div');
       card.className = 'historico-card';
       card.innerHTML = '<div class="historico-header" onclick="toggleAccordion(' + index + ')">' +
-        '<div><h3 style="margin:0 0 4px 0; color:var(--accent-orange);">' + escaparTextoEvolucao(h.refMes) + '</h3><small style="color:var(--text-muted);">Fechado em: ' + (h.dataFechamento ? formatarDataBR(h.dataFechamento) : '-') + '</small></div>' +
+        '<div style="min-width:0;"><h3 id="hist-nome-' + index + '" style="margin:0 0 4px 0; color:var(--accent-orange);">' + escaparTextoEvolucao(h.refMes) + '</h3><small style="color:var(--text-muted);">Fechado em: ' + (h.dataFechamento ? formatarDataBR(h.dataFechamento) : '-') + '</small></div>' +
         '<div style="display:flex; align-items:center; gap:15px;">' +
         '<div style="text-align:right;"><div style="font-size:1.2rem; font-weight:bold; color:var(--text-main);">' + formatarMoeda(h.totalComissao) + '</div><small style="color:var(--text-muted);">' + escaparTextoEvolucao(h.totalVendas) + ' vendas | Conv: ' + escaparTextoEvolucao(h.taxaConversao) + ' | Atendidos: ' + escaparTextoEvolucao(h.totalAtendimentos || 0) + '</small>' + htmlMeta + '</div>' +
+        '<button class="icon-btn btn-edit" title="Editar nome do fechamento" onclick="editarNomeMesHistorico(' + index + ', event)">✏️</button>' +
         '<button class="icon-btn btn-delete" title="Excluir Fechamento" onclick="excluirMesHistorico(' + index + ', event)">🗑️</button>' +
         '</div>' +
         '</div>' +
