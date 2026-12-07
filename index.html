@@ -322,7 +322,16 @@
     .evolucao-grafico { position: relative; width: 100%; }
     .evolucao-grafico svg { display: block; font-family: inherit; }
     .evolucao-grupo { cursor: pointer; transition: opacity 0.15s; }
-    .evolucao-grafico.focando .evolucao-grupo:not(.ativo) { opacity: 0.4; }
+    .evolucao-grafico.focando:not(.modo-linha) .evolucao-grupo:not(.ativo) { opacity: 0.4; }
+    .evolucao-cabecalho { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .evolucao-visao { display: inline-flex; margin-bottom: 10px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 8px; padding: 3px; gap: 2px; }
+    .evolucao-visao button { background: transparent; border: none; color: var(--text-muted); font: inherit; font-size: 0.82rem; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .evolucao-visao button[aria-pressed="true"] { background: var(--card-bg); color: var(--text-main); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+    .evolucao-visao button:focus-visible { outline: 2px solid var(--accent-orange); outline-offset: 1px; }
+    .evolucao-swatch-linha { width: 18px; height: 0; border-top: 2px solid; display: inline-block; }
+    .evolucao-cruz { opacity: 0; transition: opacity 0.1s; }
+    .evolucao-grupo.ativo .evolucao-cruz { opacity: 1; }
+    .evolucao-marcador { transition: r 0.1s; }
     .evolucao-tooltip { position: absolute; top: 0; left: 0; pointer-events: none; display: none; min-width: 180px; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 10px; font-size: 0.8rem; color: var(--text-main); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); z-index: 5; }
     .evolucao-tooltip b { display: block; margin-bottom: 4px; }
     .evolucao-tooltip div { display: flex; align-items: center; gap: 6px; justify-content: space-between; line-height: 1.6; }
@@ -2475,8 +2484,8 @@
   }
 
   // ==================== SUA EVOLUÇÃO (META X REALIZADO) ====================
-  // Barras agrupadas por mês: meta registrada no fechamento x comissão realizada.
-  // SVG desenhado na largura real do contêiner (texto nítido, sem escalar), com dica
+  // Meta registrada no fechamento x comissão realizada, em linhas (visão principal) ou em
+  // barras agrupadas (o aluno escolhe no botão; a escolha fica guardada no aparelho). SVG desenhado na largura real do contêiner (texto nítido, sem escalar), com dica
   // por mês (mouse/toque) e a mesma informação em tabela.
 
   function abreviarMesRef(ref) {
@@ -2518,6 +2527,20 @@
     return '<i class="evolucao-swatch" style="background:' + cor + ';"></i>';
   }
 
+  function htmlSwatchLinha(cor, tracejada) {
+    return '<i class="evolucao-swatch-linha" style="border-top-color:' + cor + ';' + (tracejada ? 'border-top-style:dashed;' : '') + '"></i>';
+  }
+
+  const CHAVE_VISAO_EVOLUCAO = 'radar_evolucao_visao';
+  function visaoEvolucao() {
+    try { return localStorage.getItem(CHAVE_VISAO_EVOLUCAO) === 'barras' ? 'barras' : 'linha'; } catch (e) { return 'linha'; }
+  }
+
+  function definirVisaoEvolucao(visao) {
+    try { localStorage.setItem(CHAVE_VISAO_EVOLUCAO, visao); } catch (e) {}
+    renderEvolucao();
+  }
+
   function renderEvolucao() {
     const container = document.getElementById('evolucao-conteudo');
     if (!container || container.offsetParent === null) return;
@@ -2529,6 +2552,7 @@
     }
 
     const comMeta = pontos.filter(p => p.meta);
+    const linha = visaoEvolucao() === 'linha';
     const batidas = comMeta.filter(p => p.pct >= 100).length;
     const mediaPct = comMeta.length ? comMeta.reduce((a, p) => a + p.pct, 0) / comMeta.length : null;
     const melhor = pontos.reduce((a, p) => (p.realizado > a.realizado ? p : a), pontos[0]);
@@ -2546,16 +2570,20 @@
 
     container.innerHTML = cards +
       '<div class="evolucao-card">' +
-      '<h3>Meta de salário x Realizado</h3><p class="evolucao-sub" id="evolucao-sub"></p>' +
-      '<div class="evolucao-legenda"><span>' + htmlSwatch('var(--chart-meta)') + 'Meta de salário</span><span>' + htmlSwatch('var(--chart-realizado)') + 'Realizado</span></div>' +
-      '<div class="evolucao-grafico" id="evolucao-grafico"></div>' +
-      (comMeta.length < pontos.length ? '<p class="evolucao-nota">Meses sem barra azul foram fechados antes do registro da meta (a partir de 30/09/2026) ou sem meta definida.</p>' : '') +
+      '<div class="evolucao-cabecalho"><div><h3>Meta de salário x Realizado</h3><p class="evolucao-sub" id="evolucao-sub"></p></div>' +
+      '<div class="evolucao-visao" role="group" aria-label="Tipo de gráfico">' +
+      '<button type="button" aria-pressed="' + (linha ? 'true' : 'false') + '" onclick="definirVisaoEvolucao(\'linha\')">📈 Linha</button>' +
+      '<button type="button" aria-pressed="' + (linha ? 'false' : 'true') + '" onclick="definirVisaoEvolucao(\'barras\')">📊 Barras</button>' +
+      '</div></div>' +
+      '<div class="evolucao-legenda"><span>' + (linha ? htmlSwatchLinha('var(--chart-meta)', true) : htmlSwatch('var(--chart-meta)')) + 'Meta de salário</span><span>' + (linha ? htmlSwatchLinha('var(--chart-realizado)', false) : htmlSwatch('var(--chart-realizado)')) + 'Realizado</span></div>' +
+      '<div class="evolucao-grafico' + (linha ? ' modo-linha' : '') + '" id="evolucao-grafico"></div>' +
+      (comMeta.length < pontos.length ? '<p class="evolucao-nota">Meses sem ' + (linha ? 'ponto azul' : 'barra azul') + ' foram fechados antes do registro da meta (a partir de 30/09/2026) ou sem meta definida.</p>' : '') +
       '<details class="evolucao-tabela"><summary>Ver em tabela</summary><div class="table-responsive"><table><thead><tr><th>Mês</th><th>Meta</th><th>Realizado</th><th>Atingido</th></tr></thead><tbody>' +
       pontos.slice().reverse().map(p => '<tr><td>' + escaparTextoEvolucao(p.ref) + '</td><td>' + (p.meta ? formatarMoeda(p.meta) : '—') + '</td><td>' + formatarMoeda(p.realizado) + '</td><td>' + (p.pct !== null ? formatarPercentualMeta(p.pct) : '—') + '</td></tr>').join('') +
       '</tbody></table></div></details>' +
       '</div>';
 
-    desenharGraficoEvolucao(pontos);
+    desenharGraficoEvolucao(pontos, linha);
   }
 
   function escaparTextoEvolucao(texto) {
@@ -3266,7 +3294,7 @@
   }
   // ==================== FIM PRIMEIROS PASSOS ====================
 
-  function desenharGraficoEvolucao(todos) {
+  function desenharGraficoEvolucao(todos, emLinha) {
     const alvo = document.getElementById('evolucao-grafico');
     const largura = Math.max(alvo.clientWidth, 280);
     const limite = largura < 560 ? 6 : 12;
@@ -3289,19 +3317,56 @@
       svg += '<line x1="' + mEsq + '" x2="' + (largura - mDir) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--border-color)" stroke-width="1"/>' +
         '<text x="' + (mEsq - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="var(--text-muted)">' + formatarMoedaCurta(v) + '</text>';
     }
-    pontos.forEach((p, i) => {
-      const cx = mEsq + faixa * i + faixa / 2;
-      const xMeta = cx - 1 - barra, xReal = cx + 1;
-      svg += '<g class="evolucao-grupo" data-i="' + i + '">' +
-        '<rect x="' + (mEsq + faixa * i) + '" y="' + mTopo + '" width="' + faixa + '" height="' + (plotH + mBase) + '" fill="transparent"/>';
-      if (p.meta) svg += '<path d="' + caminhoColuna(xMeta, y(p.meta), barra, y(0) - y(p.meta)) + '" fill="var(--chart-meta)"/>';
-      if (p.realizado > 0) svg += '<path d="' + caminhoColuna(p.meta ? xReal : cx - barra / 2, y(p.realizado), barra, y(0) - y(p.realizado)) + '" fill="var(--chart-realizado)"/>';
-      if (p.pct !== null && (rotularTodos || i === pontos.length - 1)) {
-        svg += '<text x="' + cx + '" y="' + (y(Math.max(p.meta, p.realizado)) - 7) + '" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-main)">' + formatarPercentualMeta(p.pct) + '</text>';
+    const centro = i => mEsq + faixa * i + faixa / 2;
+    const rotuloMes = (p, i) => '<text x="' + centro(i) + '" y="' + (altura - 10) + '" text-anchor="middle" font-size="11" fill="var(--text-muted)">' + escaparTextoEvolucao(faixa < 56 ? p.curto.split('/')[0] : p.curto) + '</text>';
+    const areaToque = i => '<rect x="' + (mEsq + faixa * i) + '" y="' + mTopo + '" width="' + faixa + '" height="' + (plotH + mBase) + '" fill="transparent"/>';
+
+    if (emLinha) {
+      // Linhas: meta tracejada (interrompida nos meses sem meta), realizado contínuo, pontos de
+      // 8px com anel da cor do fundo, guia vertical no mês sob o mouse e % só no último mês.
+      pontos.forEach((p, i) => {
+        svg += '<g class="evolucao-grupo" data-i="' + i + '">' + areaToque(i) +
+          '<line class="evolucao-cruz" x1="' + centro(i) + '" x2="' + centro(i) + '" y1="' + mTopo + '" y2="' + y(0) + '" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3 3"/>' +
+          rotuloMes(p, i) + '</g>';
+      });
+      const caminho = (valor) => {
+        let d = '', aberto = false;
+        pontos.forEach((p, i) => {
+          const v = valor(p);
+          if (v === null) { aberto = false; return; }
+          d += (aberto ? 'L' : 'M') + centro(i) + ',' + y(v);
+          aberto = true;
+        });
+        return d;
+      };
+      svg += '<g pointer-events="none">';
+      const dMeta = caminho(p => p.meta);
+      if (dMeta) svg += '<path d="' + dMeta + '" fill="none" stroke="var(--chart-meta)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"/>';
+      svg += '<path d="' + caminho(p => p.realizado) + '" fill="none" stroke="var(--chart-realizado)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      pontos.forEach((p, i) => {
+        if (p.meta) svg += '<circle class="evolucao-marcador" data-i="' + i + '" cx="' + centro(i) + '" cy="' + y(p.meta) + '" r="4" fill="var(--chart-meta)" stroke="var(--card-bg)" stroke-width="2"/>';
+        svg += '<circle class="evolucao-marcador" data-i="' + i + '" cx="' + centro(i) + '" cy="' + y(p.realizado) + '" r="4" fill="var(--chart-realizado)" stroke="var(--card-bg)" stroke-width="2"/>';
+      });
+      const u = pontos.length - 1, pu = pontos[u];
+      if (pu.pct !== null) {
+        const yRotulo = Math.min(y(pu.realizado), pu.meta ? y(pu.meta) : Infinity) - 10;
+        const ancora = pontos.length > 1 && faixa < 90 ? 'end' : 'middle';
+        svg += '<text x="' + (centro(u) + (ancora === 'end' ? 6 : 0)) + '" y="' + yRotulo + '" text-anchor="' + ancora + '" font-size="11" font-weight="700" fill="var(--text-main)">' + formatarPercentualMeta(pu.pct) + '</text>';
       }
-      const rotuloX = faixa < 56 ? p.curto.split('/')[0] : p.curto;
-      svg += '<text x="' + cx + '" y="' + (altura - 10) + '" text-anchor="middle" font-size="11" fill="var(--text-muted)">' + escaparTextoEvolucao(rotuloX) + '</text></g>';
-    });
+      svg += '</g>';
+    } else {
+      pontos.forEach((p, i) => {
+        const cx = centro(i);
+        const xMeta = cx - 1 - barra, xReal = cx + 1;
+        svg += '<g class="evolucao-grupo" data-i="' + i + '">' + areaToque(i);
+        if (p.meta) svg += '<path d="' + caminhoColuna(xMeta, y(p.meta), barra, y(0) - y(p.meta)) + '" fill="var(--chart-meta)"/>';
+        if (p.realizado > 0) svg += '<path d="' + caminhoColuna(p.meta ? xReal : cx - barra / 2, y(p.realizado), barra, y(0) - y(p.realizado)) + '" fill="var(--chart-realizado)"/>';
+        if (p.pct !== null && (rotularTodos || i === pontos.length - 1)) {
+          svg += '<text x="' + cx + '" y="' + (y(Math.max(p.meta, p.realizado)) - 7) + '" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-main)">' + formatarPercentualMeta(p.pct) + '</text>';
+        }
+        svg += rotuloMes(p, i) + '</g>';
+      });
+    }
     svg += '</svg><div class="evolucao-tooltip" id="evolucao-tooltip"></div>';
     alvo.innerHTML = svg;
 
@@ -3310,6 +3375,7 @@
       const p = pontos[Number(g.dataset.i)];
       alvo.classList.add('focando');
       alvo.querySelectorAll('.evolucao-grupo').forEach(el => el.classList.toggle('ativo', el === g));
+      alvo.querySelectorAll('.evolucao-marcador').forEach(c => c.setAttribute('r', c.dataset.i === g.dataset.i ? 6 : 4));
       tooltip.innerHTML = '<b>' + escaparTextoEvolucao(p.ref) + '</b>' +
         '<div><span>' + htmlSwatch('var(--chart-meta)') + 'Meta</span><span>' + (p.meta ? formatarMoeda(p.meta) : 'não registrada') + '</span></div>' +
         '<div><span>' + htmlSwatch('var(--chart-realizado)') + 'Realizado</span><span>' + formatarMoeda(p.realizado) + '</span></div>' +
@@ -3321,7 +3387,12 @@
       tooltip.style.left = (px + 12 + tooltip.offsetWidth > largura ? px - 12 - tooltip.offsetWidth : esquerda) + 'px';
       tooltip.style.top = (mTopo - 10) + 'px';
     };
-    const esconder = () => { tooltip.style.display = 'none'; alvo.classList.remove('focando'); };
+    const esconder = () => {
+      tooltip.style.display = 'none';
+      alvo.classList.remove('focando');
+      alvo.querySelectorAll('.evolucao-grupo.ativo').forEach(el => el.classList.remove('ativo'));
+      alvo.querySelectorAll('.evolucao-marcador').forEach(c => c.setAttribute('r', 4));
+    };
     alvo.querySelectorAll('.evolucao-grupo').forEach(g => {
       g.addEventListener('mousemove', ev => mostrar(g, ev));
       g.addEventListener('click', ev => mostrar(g, ev));
@@ -3336,7 +3407,10 @@
     const tooltip = document.getElementById('evolucao-tooltip');
     if (!tooltip || ev.target.closest('.evolucao-grupo')) return;
     tooltip.style.display = 'none';
-    document.getElementById('evolucao-grafico').classList.remove('focando');
+    const grafico = document.getElementById('evolucao-grafico');
+    grafico.classList.remove('focando');
+    grafico.querySelectorAll('.evolucao-grupo.ativo').forEach(el => el.classList.remove('ativo'));
+    grafico.querySelectorAll('.evolucao-marcador').forEach(c => c.setAttribute('r', 4));
   });
 
   function toggleAccordion(index) {
