@@ -249,6 +249,15 @@
     .fechar-mes-resumo div span:last-child { font-weight: 700; text-align: right; white-space: nowrap; }
     .fechar-mes-resumo p { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-muted); }
     .fechar-mes-resumo p.alerta { color: var(--accent-yellow); }
+    .restaurar-opcoes { display: flex; flex-direction: column; gap: 10px; }
+    .restaurar-opcao { text-align: left; background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; cursor: pointer; color: var(--text-main); font: inherit; }
+    .restaurar-opcao:hover, .restaurar-opcao:focus-visible { border-color: var(--accent-orange); }
+    .restaurar-opcao b { display: block; font-size: 0.95rem; margin-bottom: 3px; }
+    .restaurar-opcao span { font-size: 0.82rem; color: var(--text-muted); }
+    .restaurar-lista { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; padding-right: 5px; }
+    .restaurar-lista label { display: flex; align-items: flex-start; gap: 10px; font-size: 0.88rem; padding: 8px 10px; border-radius: 8px; background: var(--bg-dark); cursor: pointer; }
+    .restaurar-lista label input { margin-top: 3px; }
+    .restaurar-lista small { display: block; color: var(--text-muted); }
 
     .main-content { flex: 1; padding: 30px; overflow-y: auto; width: 100%; display: flex; flex-direction: column; justify-content: space-between; }
     .content-body { flex: 1; }
@@ -548,6 +557,30 @@
     <div style="display: flex; gap: 10px; margin-top: 15px;">
       <button type="button" class="btn-auth" style="background: var(--border-color); color: var(--text-main);" onclick="document.getElementById('modal-relatorio-mensal').style.display='none'">Cancelar</button>
       <button type="button" class="btn-auth" onclick="gerarRelatorioMensalSelecionado()">Gerar Relatório Excel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de Restauração (completa ou parcial) -->
+<div class="modal-overlay-onboarding" id="modal-restaurar" style="display: none; z-index: 100002;">
+  <div class="modal-card-onboarding" style="max-width: 480px;">
+    <h3 id="restaurar-titulo" style="color: var(--accent-orange); margin: 0;"></h3>
+    <div id="restaurar-passo-escolha" class="restaurar-opcoes">
+      <p id="restaurar-descricao" style="color: var(--text-muted); font-size: 0.88rem; margin: 0;"></p>
+      <button type="button" class="restaurar-opcao" onclick="restaurarCompleto()"><b>Restauração completa</b><span id="restaurar-texto-completa"></span></button>
+      <button type="button" class="restaurar-opcao" onclick="abrirRestauracaoParcial()"><b>Restauração parcial</b><span id="restaurar-texto-parcial"></span></button>
+      <button type="button" class="btn-auth" style="background: var(--border-color); color: var(--text-main);" onclick="fecharModalRestaurar()">Cancelar</button>
+    </div>
+    <div id="restaurar-passo-lista" style="display: none; flex-direction: column; gap: 12px;">
+      <div style="display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); font-weight: bold; font-size: 0.9rem;">
+        <input type="checkbox" id="restaurar-marcar-todos" onchange="marcarTodosRestaurar(this.checked)">
+        <label for="restaurar-marcar-todos" style="cursor: pointer;">Selecionar todos</label>
+      </div>
+      <div id="restaurar-lista" class="restaurar-lista"></div>
+      <div style="display: flex; gap: 10px;">
+        <button type="button" class="btn-auth" style="background: var(--border-color); color: var(--text-main);" onclick="voltarEscolhaRestaurar()">Voltar</button>
+        <button type="button" class="btn-auth" id="restaurar-btn-selecionados" onclick="restaurarSelecionados()">Restaurar selecionados</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1869,46 +1902,143 @@
     sincronizarNuvem();
   }
 
-  function executarRetornarVendas() {
-    if (!usuarioEmail || envioPendenteBloqueiaRestauracao()) return;
-    if (confirm("Deseja retornar para o radar as vendas do mês corrente que estavam com exclusão ativa?")) {
-      mostrarLoading("Retornando vendas...");
-      fetch(API_NUVEM_URL + '?action=retornar_vendas_excluidas&usuario_id=' + encodeURIComponent(usuarioEmail) + '&token=' + encodeURIComponent(usuarioToken) + '&origemHost=' + encodeURIComponent(ORIGEM_HOST), { redirect: 'follow' })
-        .then(res => res.json())
-        .then(data => {
-          esconderLoading();
-          if (data && data.vendas) {
-            vendas = data.vendas;
-            localStorage.setItem(_0x3a2b[2] + usuarioEmail, JSON.stringify(vendas));
-            render();
-            alert("Vendas retornadas com sucesso!");
-          }
-        }).catch(err => {
-          esconderLoading();
-          alert("Erro ao conectar com a nuvem.");
-        });
+  // ==================== RESTAURAÇÃO (COMPLETA OU PARCIAL) ====================
+  // Os dois botões da aba Dados & Segurança abrem o mesmo popup: restaurar tudo o que está
+  // excluído ou escolher numa lista. Sem seleção, o servidor restaura tudo (como antes).
+  const RESTAURACOES = {
+    vendas: {
+      titulo: '🔄 Retornar Vendas Mês',
+      descricao: 'Vendas do mês corrente que estavam com exclusão ativa.',
+      completa: 'Retorna para o radar todas as vendas excluídas do mês.',
+      parcial: 'Escolha na lista quais vendas voltam para o radar.',
+      vazio: 'Nenhuma venda excluída para retornar neste mês.',
+      acaoListar: 'listar_vendas_excluidas', campoLista: 'vendas',
+      acaoRestaurar: 'retornar_vendas_excluidas', parametro: 'ids',
+      carregando: 'Retornando vendas...', sucesso: (n) => n === null ? 'Vendas retornadas com sucesso!' : n + ' venda(s) retornada(s) para o radar.',
+      chave: (v) => String(v.id),
+      rotulo: (v) => '<b>' + escaparTextoEvolucao(v.cliente || 'Sem nome') + '</b><small>' + escaparTextoEvolucao(v.dataVenda ? formatarDataBR(v.dataVenda) : 'Sem data') + ' · ' + formatarMoeda(Number(v.valor) || 0) + ' · comissão ' + formatarMoeda(Number(v.comissao) || 0) + '</small>',
+      aplicar: (data) => {
+        if (!data.vendas) return false;
+        vendas = data.vendas;
+        localStorage.setItem(_0x3a2b[2] + usuarioEmail, JSON.stringify(vendas));
+        render();
+        return true;
+      }
+    },
+    historico: {
+      titulo: '🏛️ Restaurar Histórico Fechado',
+      descricao: 'Relatórios de meses anteriores fechados que estavam ocultos.',
+      completa: 'Restaura todos os meses fechados que foram excluídos.',
+      parcial: 'Escolha na lista quais meses voltam para o histórico.',
+      vazio: 'Nenhum mês fechado excluído para restaurar.',
+      acaoListar: 'listar_historico_excluido', campoLista: 'meses',
+      acaoRestaurar: 'restaurar_historico_excluido', parametro: 'chaves',
+      carregando: 'Restaurando histórico...', sucesso: (n) => n === null ? 'Histórico de meses fechados restaurado com sucesso!' : n + ' mês(es) restaurado(s) no histórico.',
+      chave: (m) => String(m.chave),
+      rotulo: (m) => '<b>' + escaparTextoEvolucao(m.refMes) + '</b><small>Fechado em ' + escaparTextoEvolucao(m.dataFechamento ? formatarDataBR(m.dataFechamento) : '-') + ' · ' + escaparTextoEvolucao(m.totalVendas) + ' vendas · ' + formatarMoeda(Number(m.totalComissao) || 0) + '</small>',
+      aplicar: (data) => {
+        if (!data.historico) return false;
+        historicoMeses = data.historico;
+        localStorage.setItem(_0x3a2b[3] + usuarioEmail, JSON.stringify(historicoMeses));
+        renderHistorico();
+        return true;
+      }
     }
+  };
+  let restauracaoAtual = null;
+
+  function urlNuvem(acao, extras) {
+    let url = API_NUVEM_URL + '?action=' + acao + '&usuario_id=' + encodeURIComponent(usuarioEmail) + '&token=' + encodeURIComponent(usuarioToken) + '&origemHost=' + encodeURIComponent(ORIGEM_HOST);
+    Object.keys(extras || {}).forEach(k => { url += '&' + k + '=' + encodeURIComponent(extras[k]); });
+    return url;
   }
 
-  function executarRestaurarHistorico() {
+  function buscarNuvemJson(acao, extras) {
+    return fetch(urlNuvem(acao, extras), { redirect: 'follow' }).then(res => res.json()).then(data => {
+      if (data && data.status === 'error') throw new Error(data.message || 'Erro na nuvem.');
+      return data;
+    });
+  }
+
+  function executarRetornarVendas() { abrirModalRestaurar('vendas'); }
+  function executarRestaurarHistorico() { abrirModalRestaurar('historico'); }
+
+  function abrirModalRestaurar(tipo) {
     if (!usuarioEmail || envioPendenteBloqueiaRestauracao()) return;
-    if (confirm("Deseja restaurar para o aplicativo os relatórios de meses anteriores excluídos?")) {
-      mostrarLoading("Restaurando histórico...");
-      fetch(API_NUVEM_URL + '?action=restaurar_historico_excluido&usuario_id=' + encodeURIComponent(usuarioEmail) + '&token=' + encodeURIComponent(usuarioToken) + '&origemHost=' + encodeURIComponent(ORIGEM_HOST), { redirect: 'follow' })
-        .then(res => res.json())
-        .then(data => {
-          esconderLoading();
-          if (data && data.historico) {
-            historicoMeses = data.historico;
-            localStorage.setItem(_0x3a2b[3] + usuarioEmail, JSON.stringify(historicoMeses));
-            renderHistorico();
-            alert("Histórico de meses fechados restaurado com sucesso!");
-          }
-        }).catch(err => {
-          esconderLoading();
-          alert("Erro ao conectar com a nuvem.");
-        });
-    }
+    restauracaoAtual = tipo;
+    const cfg = RESTAURACOES[tipo];
+    document.getElementById('restaurar-titulo').textContent = cfg.titulo;
+    document.getElementById('restaurar-descricao').textContent = cfg.descricao;
+    document.getElementById('restaurar-texto-completa').textContent = cfg.completa;
+    document.getElementById('restaurar-texto-parcial').textContent = cfg.parcial;
+    voltarEscolhaRestaurar();
+    document.getElementById('modal-restaurar').style.display = 'flex';
+  }
+
+  function fecharModalRestaurar() {
+    document.getElementById('modal-restaurar').style.display = 'none';
+  }
+
+  function voltarEscolhaRestaurar() {
+    document.getElementById('restaurar-passo-escolha').style.display = 'flex';
+    document.getElementById('restaurar-passo-lista').style.display = 'none';
+  }
+
+  function abrirRestauracaoParcial() {
+    const cfg = RESTAURACOES[restauracaoAtual];
+    mostrarLoading('Buscando itens excluídos...');
+    buscarNuvemJson(cfg.acaoListar).then(data => {
+      esconderLoading();
+      const itens = (data && data[cfg.campoLista]) || [];
+      if (!itens.length) { alert(cfg.vazio); return; }
+      document.getElementById('restaurar-lista').innerHTML = itens.map((item, i) =>
+        '<label for="restaurar-item-' + i + '"><input type="checkbox" class="restaurar-item" id="restaurar-item-' + i + '" value="' + escaparTextoEvolucao(cfg.chave(item)) + '" onchange="atualizarBotaoRestaurar()"><span>' + cfg.rotulo(item) + '</span></label>'
+      ).join('');
+      document.getElementById('restaurar-marcar-todos').checked = false;
+      atualizarBotaoRestaurar();
+      document.getElementById('restaurar-passo-escolha').style.display = 'none';
+      document.getElementById('restaurar-passo-lista').style.display = 'flex';
+    }).catch(err => {
+      esconderLoading();
+      alert(err && err.message && !/fetch/i.test(err.message) ? err.message : 'Erro ao conectar com a nuvem.');
+    });
+  }
+
+  function marcarTodosRestaurar(marcar) {
+    document.querySelectorAll('.restaurar-item').forEach(chk => { chk.checked = marcar; });
+    atualizarBotaoRestaurar();
+  }
+
+  function atualizarBotaoRestaurar() {
+    const itens = document.querySelectorAll('.restaurar-item');
+    const marcados = document.querySelectorAll('.restaurar-item:checked').length;
+    const botao = document.getElementById('restaurar-btn-selecionados');
+    botao.disabled = marcados === 0;
+    botao.style.opacity = marcados === 0 ? '0.5' : '1';
+    botao.textContent = marcados ? 'Restaurar selecionados (' + marcados + ')' : 'Restaurar selecionados';
+    document.getElementById('restaurar-marcar-todos').checked = itens.length > 0 && marcados === itens.length;
+  }
+
+  function restaurarCompleto() { executarRestauracao(null); }
+
+  function restaurarSelecionados() {
+    const chaves = Array.from(document.querySelectorAll('.restaurar-item:checked')).map(chk => chk.value);
+    if (chaves.length) executarRestauracao(chaves);
+  }
+
+  // chaves null = restauração completa.
+  function executarRestauracao(chaves) {
+    const cfg = RESTAURACOES[restauracaoAtual];
+    if (envioPendenteBloqueiaRestauracao()) return;
+    fecharModalRestaurar();
+    mostrarLoading(cfg.carregando);
+    buscarNuvemJson(cfg.acaoRestaurar, chaves ? { [cfg.parametro]: chaves.join(',') } : null).then(data => {
+      esconderLoading();
+      if (data && cfg.aplicar(data)) alert(cfg.sucesso(chaves ? chaves.length : null));
+    }).catch(err => {
+      esconderLoading();
+      alert(err && err.message && !/fetch/i.test(err.message) ? err.message : 'Erro ao conectar com a nuvem.');
+    });
   }
 
   // ==================== ENVIO PARA A NUVEM (FILA COM CONFIRMAÇÃO) ====================
